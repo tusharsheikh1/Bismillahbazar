@@ -1,0 +1,467 @@
+import AdminLayout from '@/Layouts/Admin/Layout';
+import { Head, useForm, Link } from '@inertiajs/react';
+import InputLabel from '@/Components/InputLabel';
+import TextInput from '@/Components/TextInput';
+import InputError from '@/Components/InputError';
+import PrimaryButton from '@/Components/PrimaryButton';
+import Checkbox from '@/Components/Checkbox';
+import { useMemo } from 'react';
+
+export default function Create({ categories, brands, authors, publications, colors, sizes }) {
+    const { data, setData, post, processing, errors } = useForm({
+        name: '',
+        type: 'general',
+        sku: '',
+        price: '',
+        weight: '0.001',
+        is_free_shipping: false,
+        discount_type: '',
+        discount_value: '',
+        
+        category_ids: [], 
+        
+        // Specifics
+        brand_id: '',
+        author_ids: [], 
+        publication_ids: [],
+        pages: '',
+        edition: '',
+        language: '',
+        country: '',
+        digital_file: null,
+        download_link: '',
+        license_key: '',
+        
+        meta_title: '',
+        meta_description: '',
+        short_description: '',
+        description: '',
+        thumbnail: null,
+        gallery: [],
+        
+        stock_quantity: 0,
+        has_variants: false,
+        variants: [] 
+    });
+
+    // --- Flatten Categories for Multi-select ---
+    const flatCategories = useMemo(() => {
+        const result = [];
+        categories.forEach(root => {
+            result.push({ id: root.id, name: root.name });
+            if (root.children) {
+                root.children.forEach(sub => {
+                    result.push({ id: sub.id, name: `${root.name} > ${sub.name}` });
+                    if (sub.children) {
+                        sub.children.forEach(extra => {
+                            result.push({ id: extra.id, name: `${root.name} > ${sub.name} > ${extra.name}` });
+                        });
+                    }
+                });
+            }
+        });
+        return result;
+    }, [categories]);
+
+    // --- Price Calculation Logic ---
+    const finalPrice = useMemo(() => {
+        const price = parseFloat(data.price) || 0;
+        const discount = parseFloat(data.discount_value) || 0;
+        if (data.discount_type === 'percent') {
+            return (price - (price * (discount / 100))).toFixed(2);
+        } else if (data.discount_type === 'fixed') {
+            return (price - discount).toFixed(2);
+        }
+        return price.toFixed(2);
+    }, [data.price, data.discount_type, data.discount_value]);
+
+
+    // --- Multi-select Logic (Tags) ---
+    const handleAddId = (field, id) => {
+        const numericId = parseInt(id);
+        if (numericId && !data[field].includes(numericId)) {
+            setData(field, [...data[field], numericId]);
+        }
+    };
+
+    const handleRemoveId = (field, idToRemove) => {
+        setData(field, data[field].filter(id => id !== idToRemove));
+    };
+
+    // Helper to display name in tags
+    const getCategoryName = (id) => flatCategories.find(c => c.id == id)?.name;
+    const getAuthorName = (id) => authors.find(a => a.id == id)?.name;
+    const getPubName = (id) => publications.find(p => p.id == id)?.name;
+
+
+    // --- Variant Logic ---
+    const addVariant = () => {
+        setData('variants', [...data.variants, { color_id: '', size_id: '', stock_quantity: 0, price_adjustment: 0 }]);
+    };
+    const removeVariant = (index) => {
+        const newVariants = [...data.variants];
+        newVariants.splice(index, 1);
+        setData('variants', newVariants);
+    };
+    const updateVariant = (index, field, value) => {
+        const newVariants = [...data.variants];
+        newVariants[index][field] = value;
+        setData('variants', newVariants);
+    };
+
+    const submit = (e) => {
+        e.preventDefault();
+        post(route('admin.products.store'));
+    };
+
+    return (
+        <AdminLayout>
+            <Head title="Create Product" />
+            <form onSubmit={submit} encType="multipart/form-data" className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                {/* LEFT COLUMN (2/3 width) */}
+                <div className="lg:col-span-2 space-y-6">
+                    
+                    {/* 1. Basic Info */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                        <h3 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">Product Details</h3>
+                        
+                        <div className="space-y-4">
+                            <div>
+                                <InputLabel value="Product Name" />
+                                <TextInput value={data.name} onChange={e => setData('name', e.target.value)} className="w-full mt-1" required placeholder="Ex: Wireless Headphones" />
+                                <InputError message={errors.name} />
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <InputLabel value="Product Type" />
+                                    <select value={data.type} onChange={e => setData('type', e.target.value)} className="w-full mt-1 border-gray-300 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                        <option value="general">General Product</option>
+                                        <option value="book">Book</option>
+                                        <option value="digital">Digital Product</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <InputLabel value="SKU (Stock Keeping Unit)" />
+                                    <TextInput value={data.sku} onChange={e => setData('sku', e.target.value)} className="w-full mt-1" placeholder="Ex: W-HEAD-001" />
+                                </div>
+                            </div>
+
+                            {/* Descriptions */}
+                            <div>
+                                <InputLabel value="Short Description" />
+                                <textarea value={data.short_description} onChange={e => setData('short_description', e.target.value)} className="w-full mt-1 border-gray-300 rounded-md shadow-sm" rows="3" placeholder="Brief summary for listings..." />
+                            </div>
+                            <div>
+                                <InputLabel value="Full Description" />
+                                <textarea value={data.description} onChange={e => setData('description', e.target.value)} className="w-full mt-1 border-gray-300 rounded-md shadow-sm" rows="6" placeholder="Detailed product information..." />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 2. Type Specific Data */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                        <div className="flex justify-between items-center mb-4 pb-2 border-b">
+                            <h3 className="text-lg font-semibold text-gray-800">
+                                {data.type === 'general' ? 'General Specification' : data.type === 'book' ? 'Book Details' : 'Digital Assets'}
+                            </h3>
+                        </div>
+
+                        {data.type === 'general' && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div>
+                                    <InputLabel value="Brand" />
+                                    <select value={data.brand_id} onChange={e => setData('brand_id', e.target.value)} className="w-full mt-1 border-gray-300 rounded-md shadow-sm">
+                                        <option value="">Select Brand</option>
+                                        {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                                    </select>
+                                </div>
+                                <div className="flex items-center pt-6">
+                                    <Checkbox checked={data.has_variants} onChange={e => setData('has_variants', e.target.checked)} />
+                                    <span className="ml-2 font-medium text-gray-700">Has Variations (Color/Size)</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {data.type === 'book' && (
+                            <div className="space-y-6">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    {/* Author Selection - Tag Style */}
+                                    <div>
+                                        <InputLabel value="Authors" />
+                                        <select 
+                                            onChange={(e) => { handleAddId('author_ids', e.target.value); e.target.value = ''; }} 
+                                            className="w-full mt-1 border-gray-300 rounded-md shadow-sm"
+                                        >
+                                            <option value="">Select Author to Add</option>
+                                            {authors.map(a => (
+                                                <option key={a.id} value={a.id} disabled={data.author_ids.includes(a.id)}>
+                                                    {a.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        {/* Selected Tags */}
+                                        <div className="flex flex-wrap gap-2 mt-2 min-h-[30px]">
+                                            {data.author_ids.map(id => (
+                                                <span key={id} className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-indigo-100 text-indigo-800">
+                                                    {getAuthorName(id)}
+                                                    <button 
+                                                        type="button" 
+                                                        onClick={() => handleRemoveId('author_ids', id)}
+                                                        className="ml-2 flex-shrink-0 inline-flex h-4 w-4 items-center justify-center rounded-full text-indigo-500 hover:bg-indigo-200 hover:text-indigo-900 focus:outline-none"
+                                                    >
+                                                        <span className="sr-only">Remove</span>
+                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                                        </svg>
+                                                    </button>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Publication Selection - Tag Style */}
+                                    <div>
+                                        <InputLabel value="Publications" />
+                                        <select 
+                                            onChange={(e) => { handleAddId('publication_ids', e.target.value); e.target.value = ''; }} 
+                                            className="w-full mt-1 border-gray-300 rounded-md shadow-sm"
+                                        >
+                                            <option value="">Select Publication to Add</option>
+                                            {publications.map(p => (
+                                                <option key={p.id} value={p.id} disabled={data.publication_ids.includes(p.id)}>
+                                                    {p.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        {/* Selected Tags */}
+                                        <div className="flex flex-wrap gap-2 mt-2 min-h-[30px]">
+                                            {data.publication_ids.map(id => (
+                                                <span key={id} className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-800">
+                                                    {getPubName(id)}
+                                                    <button 
+                                                        type="button" 
+                                                        onClick={() => handleRemoveId('publication_ids', id)}
+                                                        className="ml-2 flex-shrink-0 inline-flex h-4 w-4 items-center justify-center rounded-full text-green-500 hover:bg-green-200 hover:text-green-900 focus:outline-none"
+                                                    >
+                                                        <span className="sr-only">Remove</span>
+                                                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                                        </svg>
+                                                    </button>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    <TextInput placeholder="Pages" value={data.pages} onChange={e => setData('pages', e.target.value)} className="w-full" />
+                                    <TextInput placeholder="Edition" value={data.edition} onChange={e => setData('edition', e.target.value)} className="w-full" />
+                                    <TextInput placeholder="Language" value={data.language} onChange={e => setData('language', e.target.value)} className="w-full" />
+                                    <TextInput placeholder="Country" value={data.country} onChange={e => setData('country', e.target.value)} className="w-full" />
+                                </div>
+                            </div>
+                        )}
+
+                        {data.type === 'digital' && (
+                            <div className="space-y-4">
+                                <div className="p-4 border border-dashed border-gray-300 rounded-lg bg-gray-50 text-center">
+                                    <InputLabel value="Upload Digital File" />
+                                    <input type="file" onChange={e => setData('digital_file', e.target.files[0])} className="mt-2 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" />
+                                </div>
+                                <TextInput placeholder="External Download Link" value={data.download_link} onChange={e => setData('download_link', e.target.value)} className="w-full" />
+                                <textarea placeholder="License Key or Instructions" value={data.license_key} onChange={e => setData('license_key', e.target.value)} className="w-full border-gray-300 rounded-md shadow-sm" rows="3" />
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 3. Modern Inventory Management */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                        <h3 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">Inventory Management</h3>
+                        
+                        {data.type === 'general' && data.has_variants ? (
+                            <div className="space-y-4">
+                                <div className="overflow-x-auto">
+                                    <table className="min-w-full text-sm text-left">
+                                        <thead className="text-xs text-gray-700 uppercase bg-gray-50">
+                                            <tr>
+                                                <th className="px-3 py-2">Color</th>
+                                                <th className="px-3 py-2">Size</th>
+                                                <th className="px-3 py-2">Stock</th>
+                                                <th className="px-3 py-2">Price (+/-)</th>
+                                                <th className="px-3 py-2">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {data.variants.map((variant, index) => (
+                                                <tr key={index} className="border-b">
+                                                    <td className="px-2 py-2">
+                                                        <select value={variant.color_id} onChange={e => updateVariant(index, 'color_id', e.target.value)} className="w-full text-sm border-gray-300 rounded">
+                                                            <option value="">None</option>
+                                                            {colors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                                        </select>
+                                                    </td>
+                                                    <td className="px-2 py-2">
+                                                        <select value={variant.size_id} onChange={e => updateVariant(index, 'size_id', e.target.value)} className="w-full text-sm border-gray-300 rounded">
+                                                            <option value="">None</option>
+                                                            {sizes.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                                        </select>
+                                                    </td>
+                                                    <td className="px-2 py-2">
+                                                        <TextInput type="number" value={variant.stock_quantity} onChange={e => updateVariant(index, 'stock_quantity', e.target.value)} className="w-full text-sm" />
+                                                    </td>
+                                                    <td className="px-2 py-2">
+                                                        <TextInput type="number" value={variant.price_adjustment} onChange={e => updateVariant(index, 'price_adjustment', e.target.value)} className="w-full text-sm" />
+                                                    </td>
+                                                    <td className="px-2 py-2">
+                                                        <button type="button" onClick={() => removeVariant(index)} className="text-red-500 hover:text-red-700 px-2">
+                                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <button type="button" onClick={addVariant} className="flex items-center text-indigo-600 hover:text-indigo-800 font-medium">
+                                    <svg className="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                                    Add New Variant
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="bg-blue-50 p-4 rounded-md">
+                                <InputLabel value="Total Stock Quantity" />
+                                <TextInput type="number" value={data.stock_quantity} onChange={e => setData('stock_quantity', e.target.value)} className="w-full mt-1 border-blue-200 focus:ring-blue-500" />
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 4. Media */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                        <h3 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">Media</h3>
+                        <div className="space-y-4">
+                            <div>
+                                <InputLabel value="Main Thumbnail (Required)" />
+                                <input type="file" onChange={e => setData('thumbnail', e.target.files[0])} className="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" accept="image/*" />
+                                <InputError message={errors.thumbnail} />
+                            </div>
+                            <div>
+                                <InputLabel value="Gallery Images" />
+                                <input type="file" multiple onChange={e => setData('gallery', Array.from(e.target.files))} className="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" accept="image/*" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* RIGHT COLUMN (1/3 width) - Sticky */}
+                <div className="space-y-6">
+                    
+                    {/* 5. Organization (Multi-select Categories) */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                        <h3 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">Categories</h3>
+                        
+                        <div className="space-y-4">
+                            <div>
+                                <InputLabel value="Assign Categories" />
+                                <select 
+                                    onChange={(e) => { handleAddId('category_ids', e.target.value); e.target.value = ''; }} 
+                                    className="w-full mt-1 border-gray-300 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                >
+                                    <option value="">Select Category to Add</option>
+                                    {flatCategories.map(c => (
+                                        <option key={c.id} value={c.id} disabled={data.category_ids.includes(c.id)}>
+                                            {c.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                
+                                {/* Selected Category Tags */}
+                                <div className="flex flex-wrap gap-2 mt-3 min-h-[30px]">
+                                    {data.category_ids.map(id => (
+                                        <span key={id} className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-800">
+                                            {getCategoryName(id)}
+                                            <button 
+                                                type="button" 
+                                                onClick={() => handleRemoveId('category_ids', id)}
+                                                className="ml-2 flex-shrink-0 inline-flex h-4 w-4 items-center justify-center rounded-full text-blue-500 hover:bg-blue-200 hover:text-blue-900 focus:outline-none"
+                                            >
+                                                <span className="sr-only">Remove</span>
+                                                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                                </svg>
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                                <InputError message={errors.category_ids} />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 6. Pricing & Shipping (Tk Currency) */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                        <h3 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">Pricing & Shipping</h3>
+                        
+                        <div className="space-y-4">
+                            <div className="bg-gray-50 p-3 rounded text-center mb-2">
+                                <span className="text-sm text-gray-500">Final Price</span>
+                                <div className="text-2xl font-bold text-indigo-600">{finalPrice} Tk</div>
+                            </div>
+
+                            <div className="flex gap-2">
+                                <div className="flex-1">
+                                    <InputLabel value="Reg. Price (Tk)" />
+                                    <TextInput type="number" value={data.price} onChange={e => setData('price', e.target.value)} className="w-full mt-1" placeholder="0.00" />
+                                </div>
+                                <div className="flex-1">
+                                    <InputLabel value="Weight (gm)" />
+                                    <TextInput type="number" step="0.001" value={data.weight} onChange={e => setData('weight', e.target.value)} className="w-full mt-1" />
+                                </div>
+                            </div>
+
+                            <div className="flex gap-2">
+                                <div className="flex-1">
+                                    <InputLabel value="Disc. Type" />
+                                    <select value={data.discount_type} onChange={e => setData('discount_type', e.target.value)} className="w-full mt-1 border-gray-300 rounded-md shadow-sm">
+                                        <option value="">None</option>
+                                        <option value="percent">%</option>
+                                        <option value="fixed">Flat</option>
+                                    </select>
+                                </div>
+                                <div className="flex-1">
+                                    <InputLabel value="Disc. Value" />
+                                    <TextInput type="number" value={data.discount_value} onChange={e => setData('discount_value', e.target.value)} className="w-full mt-1" placeholder="0" />
+                                </div>
+                            </div>
+
+                            <div className="flex items-center pt-2">
+                                <Checkbox checked={data.is_free_shipping} onChange={e => setData('is_free_shipping', e.target.checked)} />
+                                <span className="ml-2">Free Shipping</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 7. Publish Action */}
+                    <div className="bg-white p-6 shadow-sm rounded-lg border border-gray-100">
+                         <div className="space-y-4">
+                            <div>
+                                <InputLabel value="Status" />
+                                <select className="w-full mt-1 border-gray-300 rounded-md shadow-sm">
+                                    <option>Published</option>
+                                    <option>Draft</option>
+                                    <option>Pending</option>
+                                </select>
+                            </div>
+                            <PrimaryButton disabled={processing} className="w-full justify-center py-3 text-lg">
+                                Save Product
+                            </PrimaryButton>
+                            <Link href={route('admin.products.index')} className="block text-center text-gray-500 hover:text-gray-700 text-sm">Cancel</Link>
+                         </div>
+                    </div>
+
+                </div>
+            </form>
+        </AdminLayout>
+    );
+}
